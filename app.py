@@ -1,14 +1,194 @@
+import streamlit as st
+import re
 import csv
 import io
-import re
 from html import escape
-
-import streamlit as st
 from pypdf import PdfReader
+
+# APPLICATION SETTINGS
+
+st.set_page_config(
+    page_title="Smart Resume Matcher",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# EXECUTIVE DASHBOARD STYLING
+
+st.markdown("""
+<style>
+.stApp {
+    background: #f2f5f9;
+    color: #162437;
+}
+
+.block-container {
+    max-width: 1700px;
+    padding: 4rem 2rem 2rem;
+}
+
+[data-testid="stSidebar"] {
+    background: #14283c;
+    min-width: 235px;
+}
+
+[data-testid="stSidebar"] * {
+    color: #e9f1fa;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    padding: 10px 12px;
+    border-radius: 8px;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+    background: #254f83;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+    background: #203c59;
+}
+
+.stApp h1, .stApp h2, .stApp h3 {
+    color: #162437;
+}
+
+.brand {
+    font-size: 23px;
+    font-weight: 750;
+    color: #ffffff;
+    margin-bottom: 5px;
+}
+
+.brand-sub {
+    font-size: 11px;
+    letter-spacing: 1.2px;
+    color: #b2c9e1;
+    margin-bottom: 28px;
+}
+
+.kpi {
+    background: white;
+    border: 1px solid #dfe6ef;
+    border-radius: 12px;
+    padding: 20px;
+    min-height: 130px;
+    box-shadow: 0 2px 6px #17283a09;
+}
+
+.kpi-label {
+    font-size: 13px;
+    color: #56687d;
+    font-weight: 600;
+}
+
+.kpi-value {
+    font-size: 34px;
+    font-weight: 750;
+    color: #162437;
+    margin: 10px 0;
+}
+
+.kpi-note {
+    font-size: 11px;
+    color: #62748a;
+}
+
+.panel {
+    background: white;
+    border: 1px solid #dfe6ef;
+    border-radius: 12px;
+    padding: 20px;
+    min-height: 310px;
+    box-shadow: 0 2px 6px #17283a09;
+}
+
+.panel-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #162437;
+    margin-bottom: 20px;
+}
+
+.panel-sub {
+    font-size: 12px;
+    color: #60748b;
+}
+
+.track {
+    height: 10px;
+    border-radius: 8px;
+    background: #e8eef5;
+    overflow: hidden;
+}
+
+.bar {
+    height: 100%;
+    border-radius: 8px;
+}
+
+.category {
+    margin-bottom: 16px;
+}
+
+.category-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 7px;
+    font-size: 12px;
+    color: #34485d;
+}
+
+.legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: #34485d;
+    margin-top: 12px;
+}
+
+.gap-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    border-bottom: 1px solid #edf1f5;
+    padding: 13px 0;
+    font-size: 13px;
+    color: #162437;
+}
+
+.pill {
+    background: #fff2dc;
+    color: #9a5a00;
+    font-size: 11px;
+    border-radius: 20px;
+    padding: 4px 9px;
+}
+
+div[data-testid="stVerticalBlockBorderWrapper"] {
+    border-color: #dfe6ef;
+    border-radius: 12px;
+    background: white;
+}
+
+.stButton button {
+    border-radius: 8px;
+    font-weight: 650;
+}
+
+div[data-testid="stDownloadButton"] button {
+    border-radius: 8px;
+}
+</style>
+""", unsafe_allow_html=True)
 
 # SKILL LIBRARY
 
 GROUPS = {
+
     "Business Analysis": [
         "Business Analysis|business analyst",
         "Requirements Gathering|requirements elicitation",
@@ -24,6 +204,7 @@ GROUPS = {
         "Strategic Planning",
         "Decision Making"
     ],
+
     "Data Analytics": [
         "Excel|Microsoft Excel|MS Excel",
         "Python",
@@ -46,6 +227,7 @@ GROUPS = {
         "Research",
         "KPI|key performance indicator|key performance indicators|KPIs"
     ],
+
     "Project Management": [
         "Project Management",
         "PMP|project management professional",
@@ -60,6 +242,7 @@ GROUPS = {
         "Project Coordination",
         "Time Management"
     ],
+
     "Operations and Supply Chain": [
         "Operations Management",
         "SOP|SOPs|standard operating procedure|standard operating procedures",
@@ -75,6 +258,7 @@ GROUPS = {
         "Vendor Management",
         "Resource Planning"
     ],
+
     "Technology and Systems": [
         "CRM|customer relationship management",
         "Salesforce",
@@ -89,6 +273,7 @@ GROUPS = {
         "Automation",
         "Data Entry"
     ],
+
     "Finance": [
         "Financial Analysis",
         "Financial Modeling|financial modelling",
@@ -100,6 +285,7 @@ GROUPS = {
         "Cost Analysis",
         "Financial Planning"
     ],
+
     "Marketing and Human Resources": [
         "Marketing",
         "Market Research",
@@ -112,6 +298,7 @@ GROUPS = {
         "Human Resources|HR",
         "Performance Management"
     ],
+
     "Professional Skills": [
         "Communication",
         "Leadership",
@@ -125,7 +312,7 @@ GROUPS = {
     ]
 }
 
-# FICTIONAL DEMONSTRATION DATA
+# DEMONSTRATION DATA
 
 DEMO_RESUME = """
 Skills: Excel, Python, SQL, Power BI, Data Analysis,
@@ -140,11 +327,13 @@ Budgeting, Tableau, Salesforce, Risk Management,
 Process Mapping, UAT.
 """
 
-# KEYWORD MATCHING ENGINE
+# TEXT MATCHING
 
 def normalize(text):
+
     return re.sub(
-        r"\s+", " ",
+        r"\s+",
+        " ",
         re.sub(r"[-–—]", " ", text.casefold())
     )
 
@@ -164,6 +353,7 @@ def find_skills(text):
                 search_text = normalized
 
                 if term == "BI":
+
                     search_text = re.sub(
                         r"(?<!\w)power\s*bi(?!\w)",
                         "",
@@ -177,7 +367,9 @@ def find_skills(text):
                 )
 
                 if re.search(pattern, search_text):
+
                     found[terms[0]] = category
+
                     break
 
     return found
@@ -185,14 +377,17 @@ def find_skills(text):
 def analyze(resume, job):
 
     desired = find_skills(job)
+
     actual = find_skills(resume)
 
     matched = [
-        s for s in desired if s in actual
+        skill for skill in desired
+        if skill in actual
     ]
 
     missing = [
-        s for s in desired if s not in actual
+        skill for skill in desired
+        if skill not in actual
     ]
 
     rows = []
@@ -200,20 +395,24 @@ def analyze(resume, job):
     for category in GROUPS:
 
         skills = [
-            s for s in desired
-            if desired[s] == category
+            skill for skill in desired
+            if desired[skill] == category
         ]
 
         if skills:
 
-            count = sum(s in actual for s in skills)
+            count = sum(
+                skill in actual for skill in skills
+            )
 
             rows.append({
                 "Category": category,
                 "Detected": len(skills),
                 "Matched": count,
                 "Missing": len(skills) - count,
-                "Match": round(100 * count / len(skills))
+                "Match": round(
+                    100 * count / len(skills)
+                )
             })
 
     return {
@@ -226,16 +425,67 @@ def analyze(resume, job):
         ) if desired else None
     }
 
-# CSV REPORT
+# PDF DOCUMENT READING
+
+def read_document(file, pasted):
+
+    if file is None:
+
+        return pasted
+
+    if file.size > 10 * 1024 * 1024:
+
+        st.warning(
+            "PDF exceeds 10 MB. Please paste text instead."
+        )
+
+        return pasted
+
+    try:
+
+        reader = PdfReader(file)
+
+        if len(reader.pages) > 50:
+
+            st.warning(
+                "PDF exceeds 50 pages. Paste relevant text instead."
+            )
+
+            return pasted
+
+        text = "\n".join(
+            page.extract_text() or ""
+            for page in reader.pages
+        )
+
+        if text.strip():
+
+            return text
+
+        st.warning(
+            "No readable text found. Please paste the text."
+        )
+
+    except Exception:
+
+        st.warning(
+            "Unable to read PDF. Please paste text instead."
+        )
+
+    return pasted
+
+# CSV REPORT GENERATOR
 
 def csv_report(result, demo):
 
     output = io.StringIO()
+
     writer = csv.writer(output)
 
     writer.writerow([
         "Smart Resume Matcher",
-        "Fictional demonstration" if demo else "Resume analysis"
+        "Fictional demonstration"
+        if demo else "Resume analysis"
     ])
 
     writer.writerow([
@@ -260,7 +510,12 @@ def csv_report(result, demo):
     ])
 
     writer.writerow([])
-    writer.writerow(["Skill", "Category", "Status"])
+
+    writer.writerow([
+        "Skill",
+        "Category",
+        "Status"
+    ])
 
     for skill, category in result["job"].items():
 
@@ -279,8 +534,11 @@ def csv_report(result, demo):
 def pdf_report(result, demo):
 
     from reportlab.lib import colors
+
     from reportlab.lib.pagesizes import letter
+
     from reportlab.lib.styles import getSampleStyleSheet
+
     from reportlab.platypus import (
         SimpleDocTemplate,
         Paragraph,
@@ -304,61 +562,114 @@ def pdf_report(result, demo):
 
     styles = getSampleStyleSheet()
 
-    styles["Title"].textColor = colors.HexColor("#142438")
+    styles["Title"].textColor = colors.HexColor(
+        "#14283c"
+    )
 
-    styles["Heading2"].textColor = colors.HexColor("#176b78")
+    styles["Heading2"].textColor = colors.HexColor(
+        "#176b78"
+    )
 
     items = [
+
         Paragraph(
             "Smart Resume Matcher",
             styles["Title"]
         ),
+
         Paragraph(
-            "Fictional demonstration report"
+            "Fictional Demonstration Report"
             if demo else "Career Intelligence Report",
             styles["Heading2"]
         ),
+
         Paragraph(
             "Beatrice Marowa | MBA, Business Analytics",
             styles["Normal"]
         ),
-        Spacer(1, 14)
+
+        Spacer(1, 18)
     ]
 
-    def table(headers, rows, widths):
+    def make_table(headers, rows, widths):
 
-        t = Table(
+        table = Table(
             [headers] + rows,
             colWidths=widths,
             repeatRows=1
         )
 
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0),
-             colors.HexColor("#142438")),
+        table.setStyle(TableStyle([
 
-            ("TEXTCOLOR", (0, 0), (-1, 0),
-             colors.white),
+            (
+                "BACKGROUND",
+                (0, 0),
+                (-1, 0),
+                colors.HexColor("#14283c")
+            ),
 
-            ("FONTNAME", (0, 0), (-1, 0),
-             "Helvetica-Bold"),
+            (
+                "TEXTCOLOR",
+                (0, 0),
+                (-1, 0),
+                colors.white
+            ),
 
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            (
+                "FONTNAME",
+                (0, 0),
+                (-1, 0),
+                "Helvetica-Bold"
+            ),
 
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1),
-             [colors.HexColor("#edf4fa"), colors.white]),
+            (
+                "FONTSIZE",
+                (0, 0),
+                (-1, -1),
+                9
+            ),
 
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            (
+                "ROWBACKGROUNDS",
+                (0, 1),
+                (-1, -1),
+                [
+                    colors.HexColor("#edf4fa"),
+                    colors.white
+                ]
+            ),
 
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7)
+            (
+                "TOPPADDING",
+                (0, 0),
+                (-1, -1),
+                7
+            ),
+
+            (
+                "BOTTOMPADDING",
+                (0, 0),
+                (-1, -1),
+                7
+            )
+
         ]))
 
-        return t
+        return table
 
     items.append(
-        table(
-            ["Keyword Match", "Detected", "Matched", "Missing"],
+
+        make_table(
+
+            [
+                "Match Score",
+                "Detected",
+                "Matched",
+                "Missing"
+            ],
+
             [[
+
                 f"{result['score']}%"
                 if result["score"] is not None else "N/A",
 
@@ -367,19 +678,33 @@ def pdf_report(result, demo):
                 len(result["matched"]),
 
                 len(result["missing"])
+
             ]],
+
             [125] * 4
+        )
+    )
+
+    items.append(
+        Paragraph(
+            "Executive Summary",
+            styles["Heading2"]
+        )
+    )
+
+    items.append(
+        Paragraph(
+            f"The resume contains {len(result['matched'])} "
+            f"of {len(result['job'])} recognized job keywords.",
+            styles["Normal"]
         )
     )
 
     if len(result["job"]) < 5:
 
-        items.append(Spacer(1, 8))
-
         items.append(
             Paragraph(
-                "Limited keyword evidence: fewer than five "
-                "recognized concepts were detected.",
+                "Warning: Limited keyword evidence.",
                 styles["Normal"]
             )
         )
@@ -392,7 +717,9 @@ def pdf_report(result, demo):
     )
 
     items.append(
-        table(
+
+        make_table(
+
             [
                 "Category",
                 "Detected",
@@ -400,6 +727,7 @@ def pdf_report(result, demo):
                 "Missing",
                 "Match"
             ],
+
             [
                 [
                     r["Category"],
@@ -410,28 +738,37 @@ def pdf_report(result, demo):
                 ]
                 for r in result["rows"]
             ],
+
             [220, 70, 70, 70, 70]
         )
     )
 
     items.append(
-        Paragraph("Matching Keywords", styles["Heading2"])
+        Paragraph(
+            "Matching Keywords",
+            styles["Heading2"]
+        )
     )
 
     items.append(
         Paragraph(
-            ", ".join(result["matched"]) or "None detected.",
+            ", ".join(result["matched"])
+            or "None detected.",
             styles["Normal"]
         )
     )
 
     items.append(
-        Paragraph("Missing Keywords", styles["Heading2"])
+        Paragraph(
+            "Missing Keywords",
+            styles["Heading2"]
+        )
     )
 
     items.append(
         Paragraph(
-            ", ".join(result["missing"]) or "None detected.",
+            ", ".join(result["missing"])
+            or "None detected.",
             styles["Normal"]
         )
     )
@@ -447,8 +784,8 @@ def pdf_report(result, demo):
 
         items.append(
             Paragraph(
-                f"Review {skill}. Develop the skill or "
-                "document relevant experience if applicable.",
+                f"Review {skill}. Develop this skill "
+                "or document relevant experience if applicable.",
                 styles["Normal"]
             )
         )
@@ -457,8 +794,7 @@ def pdf_report(result, demo):
 
         items.append(
             Paragraph(
-                "Review the original job description for "
-                "requirements outside the skill library.",
+                "Review requirements outside the supported skill library.",
                 styles["Normal"]
             )
         )
@@ -479,263 +815,55 @@ def pdf_report(result, demo):
 
     return buffer.getvalue()
 
-# DOCUMENT PROCESSING
+# CORRECTED HTML PANEL FUNCTION
 
-def read_document(file, pasted):
+def panel(title, contents):
 
-    if file is None:
-        return pasted
+    clean_html = " ".join(contents.split())
 
-    if file.size > 10 * 1024 * 1024:
+    html = (
+        '<div class="panel">'
+        f'<div class="panel-title">{escape(title)}</div>'
+        f'{clean_html}'
+        '</div>'
+    )
 
-        st.warning(
-            "PDF exceeds 10 MB. Use a smaller PDF or paste text."
-        )
+    st.markdown(
+        html,
+        unsafe_allow_html=True
+    )
 
-        return pasted
+# KPI CARD FUNCTION
 
-    try:
+def kpi(label, value, note, accent):
 
-        reader = PdfReader(file)
+    html = (
+        f'<div class="kpi" style="border-top:4px solid {accent}">'
+        f'<div class="kpi-label">{escape(label)}</div>'
+        f'<div class="kpi-value">{escape(str(value))}</div>'
+        f'<div class="kpi-note">{escape(note)}</div>'
+        '</div>'
+    )
 
-        if len(reader.pages) > 50:
-
-            st.warning(
-                "PDF exceeds 50 pages. Paste relevant text instead."
-            )
-
-            return pasted
-
-        text = "\n".join(
-            page.extract_text() or ""
-            for page in reader.pages
-        )
-
-        if text.strip():
-            return text
-
-        st.warning(
-            "This PDF has no readable text. Paste text instead."
-        )
-
-    except Exception:
-
-        st.warning(
-            "Unable to read that PDF. Paste text instead."
-        )
-
-    return pasted
-
-# APPLICATION SETTINGS
-
-st.set_page_config(
-    page_title="Smart Resume Matcher",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
-
-# EXECUTIVE DASHBOARD DESIGN
-
-st.markdown("""
-<style>
-
-.stApp {
-    background: #f2f5f9;
-    color: #162437;
-}
-
-.block-container {
-    max-width: 1700px;
-    padding: 2.2rem 2rem 2rem;
-}
-
-[data-testid="stSidebar"] {
-    background: #14283c;
-    min-width: 235px;
-}
-
-[data-testid="stSidebar"] * {
-    color: #e9f1fa;
-}
-
-[data-testid="stSidebar"] [data-testid="stRadio"] label {
-    padding: 7px 10px;
-    border-radius: 8px;
-}
-
-[data-testid="stSidebar"]
-[data-testid="stRadio"] label:has(input:checked) {
-    background: #254f83;
-}
-
-[data-testid="stSidebar"]
-[data-testid="stRadio"] label:hover {
-    background: #203c59;
-}
-
-[data-testid="stSidebar"]
-[data-testid="stMarkdownContainer"] p {
-    color: #c3d3e6;
-}
-
-.stApp h1, .stApp h2, .stApp h3 {
-    color: #162437;
-}
-
-[data-testid="stSidebar"] h1,
-[data-testid="stSidebar"] h2,
-[data-testid="stSidebar"] h3 {
-    color: #f4f8ff;
-}
-
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    border-color: #e3e9f1;
-    border-radius: 14px;
-    background: white;
-}
-
-.brand {
-    font-size: 21px;
-    font-weight: 750;
-    letter-spacing: -.6px;
-    color: #f5f9ff;
-    margin: 8px 0 2px;
-}
-
-.brand-sub {
-    font-size: 11px;
-    letter-spacing: 1.1px;
-    color: #b2c9e1;
-    margin-bottom: 26px;
-}
-
-.kpi {
-    background: white;
-    border: 1px solid #dfe6ef;
-    border-radius: 13px;
-    padding: 17px;
-    min-height: 116px;
-    box-shadow: 0 2px 5px #17283a09;
-}
-
-.kpi-label {
-    font-size: 12px;
-    color: #56687d;
-    font-weight: 600;
-}
-
-.kpi-value {
-    font-size: 31px;
-    font-weight: 760;
-    color: #162437;
-    margin: 8px 0;
-    line-height: 1.1;
-}
-
-.kpi-note {
-    font-size: 11px;
-    color: #62748a;
-}
-
-.panel {
-    background: white;
-    border: 1px solid #dfe6ef;
-    border-radius: 13px;
-    padding: 20px;
-    box-shadow: 0 2px 5px #17283a09;
-    margin-bottom: 4px;
-}
-
-.panel-title {
-    font-size: 16px;
-    font-weight: 700;
-    color: #162437;
-    margin-bottom: 19px;
-}
-
-.panel-sub {
-    font-size: 12px;
-    color: #60748b;
-}
-
-.track {
-    height: 10px;
-    border-radius: 8px;
-    background: #e8eef5;
-    overflow: hidden;
-}
-
-.bar {
-    height: 100%;
-    border-radius: 8px;
-}
-
-.category {
-    margin: 0 0 15px;
-}
-
-.category-label {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-    font-size: 12px;
-    color: #34485d;
-}
-
-.legend {
-    display: flex;
-    justify-content: space-between;
-    gap: 6px;
-    font-size: 12px;
-    color: #34485d;
-    margin-top: 9px;
-}
-
-.gap-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    border-bottom: 1px solid #edf1f5;
-    padding: 11px 0;
-    font-size: 13px;
-    color: #162437;
-}
-
-.pill {
-    background: #fff2dc;
-    color: #9a5a00;
-    font-size: 10px;
-    border-radius: 20px;
-    padding: 4px 8px;
-    white-space: nowrap;
-}
-
-.stButton button {
-    border-radius: 8px;
-    font-weight: 650;
-}
-
-div[data-testid="stDownloadButton"] button {
-    border-radius: 8px;
-}
-
-</style>
-""", unsafe_allow_html=True)
+    st.markdown(
+        html,
+        unsafe_allow_html=True
+    )
 
 # DARK NAVIGATION SIDEBAR
 
 with st.sidebar:
 
-    st.markdown("""
-    <div class="brand">◈ Smart Resume</div>
-    <div class="brand-sub">CAREER ANALYTICS</div>
-    """, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="brand">◈ Smart Resume</div>'
+        '<div class="brand-sub">CAREER ANALYTICS</div>',
+        unsafe_allow_html=True
+    )
 
     page = st.radio(
+
         "Navigation",
+
         [
             "Overview",
             "New Analysis",
@@ -743,16 +871,20 @@ with st.sidebar:
             "Reports",
             "About"
         ],
+
         label_visibility="collapsed"
     )
 
     st.divider()
 
-    st.caption("Skill Library")
+    st.caption("SKILL LIBRARY")
 
     st.write(
-        f"**{sum(map(len, GROUPS.values()))} concepts "
-        f"· {len(GROUPS)} categories**"
+        f"**{sum(map(len, GROUPS.values()))} Skill Concepts**"
+    )
+
+    st.write(
+        f"**{len(GROUPS)} Professional Categories**"
     )
 
     st.divider()
@@ -763,7 +895,9 @@ with st.sidebar:
 
     st.caption("Clarkson University")
 
-# STORE ANALYSIS RESULTS
+    st.caption("Version 5.1 · Executive Edition")
+
+# SESSION DATA
 
 if "result" not in st.session_state:
 
@@ -778,56 +912,20 @@ result = st.session_state.result
 
 demo = st.session_state.demo
 
-# DASHBOARD COMPONENTS
-
-def panel(title, contents):
-
-    st.markdown(
-        f"""
-        <div class="panel">
-            <div class="panel-title">
-                {escape(title)}
-            </div>
-            {contents}
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
-
-def kpi(label, value, note, accent):
-
-    st.markdown(
-        f"""
-        <div class="kpi"
-             style="border-top:3px solid {accent}">
-            <div class="kpi-label">
-                {escape(label)}
-            </div>
-            <div class="kpi-value">
-                {escape(str(value))}
-            </div>
-            <div class="kpi-note">
-                {escape(note)}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+# DOWNLOAD CONTROLS
 
 def report_controls():
 
     if demo:
 
-        st.info(
-            "These downloads contain fictional "
-            "demonstration results."
+        st.caption(
+            "Reports contain fictional demonstration results."
         )
 
     if result["score"] is None:
 
         st.warning(
-            "Run an analysis with recognized job skills "
-            "before downloading a report."
+            "Run an analysis with recognized job skills first."
         )
 
         return
@@ -839,129 +937,42 @@ def report_controls():
         try:
 
             st.download_button(
+
                 "Download PDF Report",
+
                 pdf_report(result, demo),
+
                 "resume_analysis_report.pdf",
+
                 mime="application/pdf",
+
                 use_container_width=True
             )
 
         except Exception:
 
             st.warning(
-                "PDF export unavailable. Check ReportLab "
-                "in requirements.txt."
+                "PDF unavailable. Check ReportLab installation."
             )
 
     with b:
 
         st.download_button(
+
             "Download CSV Report",
+
             csv_report(result, demo),
+
             "resume_analysis.csv",
+
             mime="text/csv",
+
             use_container_width=True
         )
 
-# PAGE: NEW ANALYSIS
+# PAGE 1: EXECUTIVE DASHBOARD
 
-if page == "New Analysis":
-
-    st.title("New Analysis")
-
-    st.write(
-        "Compare your resume against a complete job description."
-    )
-
-    st.caption(
-        "Remove sensitive personal information. "
-        "A readable PDF takes priority over pasted text."
-    )
-
-    with st.form("analysis_form"):
-
-        a, b = st.columns(2)
-
-        with a:
-
-            st.subheader("Your Resume")
-
-            resume_file = st.file_uploader(
-                "PDF resume (up to 10 MB)",
-                type=["pdf"],
-                key="resume_file"
-            )
-
-            resume_text = st.text_area(
-                "Or paste resume text",
-                height=250,
-                key="resume_text"
-            )
-
-        with b:
-
-            st.subheader("Job Description")
-
-            job_file = st.file_uploader(
-                "PDF job description (up to 10 MB)",
-                type=["pdf"],
-                key="job_file"
-            )
-
-            job_text = st.text_area(
-                "Or paste the complete job description",
-                height=250,
-                key="job_text"
-            )
-
-        submitted = st.form_submit_button(
-            "Analyze Documents",
-            type="primary",
-            use_container_width=True
-        )
-
-    if submitted:
-
-        resume = read_document(
-            resume_file,
-            resume_text
-        )
-
-        job = read_document(
-            job_file,
-            job_text
-        )
-
-        if not resume.strip() or not job.strip():
-
-            st.error(
-                "Provide both documents before analyzing."
-            )
-
-        else:
-
-            st.session_state.result = analyze(
-                resume,
-                job
-            )
-
-            st.session_state.demo = False
-
-            st.success(
-                "Analysis complete. Select Overview "
-                "in the sidebar to view your dashboard."
-            )
-
-            if st.session_state.result["score"] is None:
-
-                st.warning(
-                    "No recognized job skills were detected. "
-                    "Try the complete job description."
-                )
-
-# PAGE: EXECUTIVE OVERVIEW
-
-elif page == "Overview":
+if page == "Overview":
 
     top, action = st.columns([4, 1])
 
@@ -992,8 +1003,8 @@ elif page == "Overview":
     if demo:
 
         st.info(
-            "Demo data · Fictional resume and job description. "
-            "Select New Analysis to compare your documents."
+            "Demo data — fictional resume and job description. "
+            "Select New Analysis to compare your own documents."
         )
 
     if len(result["job"]) < 5:
@@ -1005,13 +1016,13 @@ elif page == "Overview":
 
     score = result["score"]
 
-    n = len(result["job"])
+    detected = len(result["job"])
 
-    m = len(result["matched"])
+    matched = len(result["matched"])
 
-    gaps = len(result["missing"])
+    missing = len(result["missing"])
 
-    # KPI CARDS
+    # TOP KPI CARDS
 
     a, b, c, d = st.columns(4)
 
@@ -1028,16 +1039,16 @@ elif page == "Overview":
 
         kpi(
             "Detected Job Skills",
-            n,
-            "From submitted job text",
-            "#64748b"
+            detected,
+            "Recognized from job description",
+            "#8b5cf6"
         )
 
     with c:
 
         kpi(
-            "Matched Keywords",
-            m,
+            "Matching Keywords",
+            matched,
             "Present in the resume",
             "#0d9488"
         )
@@ -1046,156 +1057,163 @@ elif page == "Overview":
 
         kpi(
             "Missing Keywords",
-            gaps,
-            "Review for development",
+            missing,
+            "Opportunities for review",
             "#d97706"
         )
 
     st.write("")
 
-    # MAIN CHART PANELS
+    # MIDDLE DASHBOARD PANELS
 
     left, middle, right = st.columns(
-        [1.55, 1, 1.13]
+        [1.45, 1, 1.15]
     )
+
+    # CATEGORY BAR CHART
 
     with left:
 
         sections = []
 
-        for r in result["rows"]:
+        for row in result["rows"]:
 
-            p = r["Match"]
+            percent = row["Match"]
 
-            sections.append(f"""
-                <div class="category">
+            section = (
 
-                    <div class="category-label">
+                '<div class="category">'
 
-                        <span>
-                        {escape(r["Category"])}
-                        </span>
+                '<div class="category-label">'
 
-                        <b>
-                        {r["Matched"]}/{r["Detected"]}
-                        </b>
+                f'<span>{escape(row["Category"])}</span>'
 
-                    </div>
+                f'<b>{row["Matched"]}/{row["Detected"]}</b>'
 
-                    <div class="track">
+                '</div>'
 
-                        <div class="bar" style="
-                            width:{p}%;
-                            background:#2563eb">
-                        </div>
+                '<div class="track">'
 
-                    </div>
+                f'<div class="bar" style="width:{percent}%;'
+                'background:#2563eb;"></div>'
 
-                </div>
-            """)
+                '</div>'
+
+                '</div>'
+            )
+
+            sections.append(section)
 
         panel(
+
             "Category Alignment",
+
             "".join(sections)
+
             or '<p class="panel-sub">No recognized categories.</p>'
         )
+
+    # CIRCULAR CHART
 
     with middle:
 
         if score is not None:
 
-            ring = f"""
-            <div style="
-                width:150px;
-                height:150px;
-                border-radius:50%;
-                margin:8px auto 15px;
-                background:conic-gradient(
-                    #0d9488 0 {score}%,
-                    #e7b36a {score}% 100%
-                );
-                display:grid;
-                place-items:center;">
+            ring = (
 
-                <div style="
-                    width:112px;
-                    height:112px;
-                    background:white;
-                    border-radius:50%;
-                    display:grid;
-                    place-content:center;
-                    text-align:center;">
+                '<div style="position:relative;'
+                'width:175px;height:175px;'
+                'margin:12px auto;'
+                'border-radius:50%;'
 
-                    <b style="
-                        font-size:30px;
-                        color:#14283c;">
-                        {score}%
-                    </b>
+                f'background:conic-gradient('
+                f'#0d9488 0% {score}%,'
+                f'#e7b36a {score}% 100%);">'
 
-                    <span style="
-                        font-size:11px;
-                        color:#64748b;">
-                        Keyword Match
-                    </span>
+                '<div style="position:absolute;'
+                'inset:23px;background:white;'
+                'border-radius:50%;'
+                'display:flex;'
+                'align-items:center;'
+                'justify-content:center;'
+                'flex-direction:column;">'
 
-                </div>
+                f'<strong style="font-size:32px;'
+                f'color:#14283c;">{score}%</strong>'
 
-            </div>
-            """
+                '<span style="font-size:11px;'
+                'color:#64748b;">Keyword Match</span>'
+
+                '</div></div>'
+            )
 
         else:
 
-            ring = """
-            <p class="panel-sub">
-            No score available.
-            </p>
-            """
+            ring = (
+                '<p class="panel-sub">'
+                'No score available.'
+                '</p>'
+            )
+
+        legend = (
+
+            '<div class="legend">'
+
+            '<span style="color:#0d9488;">● Matched</span>'
+
+            f'<b>{matched}</b>'
+
+            '</div>'
+
+            '<div class="legend">'
+
+            '<span style="color:#b47722;">● Missing</span>'
+
+            f'<b>{missing}</b>'
+
+            '</div>'
+        )
 
         panel(
             "Skills Distribution",
-            ring + f"""
-                <div class="legend">
-                    <span style="color:#0d9488">
-                    ● Matched
-                    </span>
-                    <b>{m}</b>
-                </div>
-
-                <div class="legend">
-                    <span style="color:#b47722">
-                    ● Not detected
-                    </span>
-                    <b>{gaps}</b>
-                </div>
-            """
+            ring + legend
         )
+
+    # PRIORITY SKILLS PANEL
 
     with right:
 
-        lines = "".join(
-            f"""
-            <div class="gap-row">
+        lines = []
 
-                <span>{escape(skill)}</span>
+        for skill in result["missing"][:5]:
 
-                <span class="pill">Review</span>
+            lines.append(
 
-            </div>
-            """
-            for skill in result["missing"][:5]
-        )
+                '<div class="gap-row">'
+
+                f'<span>{escape(skill)}</span>'
+
+                '<span class="pill">Review</span>'
+
+                '</div>'
+            )
 
         panel(
+
             "Priority Review",
-            lines or
-            '<p class="panel-sub">No recognized keyword gaps.</p>'
+
+            "".join(lines)
+
+            or '<p class="panel-sub">No recognized keyword gaps.</p>'
         )
 
     st.write("")
 
     # LOWER DASHBOARD PANELS
 
-    bottom1, bottom2 = st.columns([1.55, 1])
+    bottom1, bottom2 = st.columns(
+        [1.45, 1]
+    )
 
     with bottom1:
 
@@ -1206,20 +1224,26 @@ elif page == "Overview":
             if result["rows"]:
 
                 st.dataframe(
+
                     [
                         dict(
-                            r,
-                            Match=f"{r['Match']}%"
+                            row,
+                            Match=f"{row['Match']}%"
                         )
-                        for r in result["rows"]
+
+                        for row in result["rows"]
                     ],
+
                     hide_index=True,
+
                     use_container_width=True
                 )
 
             else:
 
-                st.write("No detected categories.")
+                st.write(
+                    "No recognized skill categories."
+                )
 
     with bottom2:
 
@@ -1230,33 +1254,146 @@ elif page == "Overview":
             if result["missing"]:
 
                 st.write(
-                    "Review these keywords against your experience:"
+                    "Review the following skill opportunities:"
                 )
 
                 for skill in result["missing"][:3]:
 
                     st.write(
-                        f"**{skill}** — develop this skill "
-                        "or document relevant experience."
+
+                        f"**{skill}** — Develop this skill "
+                        "or document relevant experience "
+                        "if you already have it."
                     )
 
             else:
 
-                st.write(
-                    "Review other job requirements "
-                    "outside the supported keyword library."
+                st.success(
+                    "All recognized job keywords are present."
                 )
 
             st.caption(
-                "Only include accurate qualifications. "
-                "A keyword match is not a hiring probability."
+                "Only include accurate qualifications."
             )
 
     st.divider()
 
+    st.subheader("Export Analysis")
+
     report_controls()
 
-# PAGE: SKILLS EXPLORER
+# PAGE 2: NEW ANALYSIS
+
+elif page == "New Analysis":
+
+    st.title("New Analysis")
+
+    st.write(
+        "Compare your resume against a job description."
+    )
+
+    st.caption(
+        "Remove sensitive personal information. "
+        "Readable uploaded PDFs take priority over pasted text."
+    )
+
+    with st.form("analysis_form"):
+
+        a, b = st.columns(2)
+
+        with a:
+
+            st.subheader("Your Resume")
+
+            resume_file = st.file_uploader(
+
+                "Upload PDF Resume (up to 10 MB)",
+
+                type=["pdf"],
+
+                key="resume_file"
+            )
+
+            resume_text = st.text_area(
+
+                "Or paste your resume",
+
+                height=280,
+
+                key="resume_text"
+            )
+
+        with b:
+
+            st.subheader("Job Description")
+
+            job_file = st.file_uploader(
+
+                "Upload PDF Job Description (up to 10 MB)",
+
+                type=["pdf"],
+
+                key="job_file"
+            )
+
+            job_text = st.text_area(
+
+                "Or paste the complete job description",
+
+                height=280,
+
+                key="job_text"
+            )
+
+        submitted = st.form_submit_button(
+
+            "Analyze Documents",
+
+            type="primary",
+
+            use_container_width=True
+        )
+
+    if submitted:
+
+        resume = read_document(
+            resume_file,
+            resume_text
+        )
+
+        job = read_document(
+            job_file,
+            job_text
+        )
+
+        if not resume.strip() or not job.strip():
+
+            st.error(
+                "Please provide both documents."
+            )
+
+        else:
+
+            st.session_state.result = analyze(
+                resume,
+                job
+            )
+
+            st.session_state.demo = False
+
+            st.success(
+                "Analysis completed successfully! "
+                "Click Overview in the sidebar to see your results."
+            )
+
+            if st.session_state.result["score"] is None:
+
+                st.warning(
+                    "No recognized skills were found "
+                    "in the job description."
+                )
+
+# PAGE 3: SKILLS EXPLORER
 
 elif page == "Skills Explorer":
 
@@ -1269,82 +1406,131 @@ elif page == "Skills Explorer":
         )
 
     query = st.text_input(
-        "Search detected skills",
-        placeholder="Search SQL, Python, Agile..."
+
+        "Search Skills",
+
+        placeholder="Search Excel, Python, Agile..."
     )
 
-    rows = [
-        {
-            "Skill": skill,
-            "Category": category,
-            "Status": "Matched"
+    status_filter = st.selectbox(
+
+        "Filter results",
+
+        ["All Skills", "Matched", "Not detected"]
+    )
+
+    rows = []
+
+    for skill, category in result["job"].items():
+
+        status = (
+
+            "Matched"
+
             if skill in result["matched"]
+
             else "Not detected"
-        }
-        for skill, category in result["job"].items()
-        if query.casefold()
-        in (skill + " " + category).casefold()
-    ]
+        )
+
+        search_match = (
+
+            query.casefold()
+
+            in (skill + " " + category).casefold()
+        )
+
+        status_match = (
+
+            status_filter == "All Skills"
+
+            or status_filter == status
+        )
+
+        if search_match and status_match:
+
+            rows.append({
+
+                "Skill": skill,
+
+                "Category": category,
+
+                "Status": status
+            })
 
     if rows:
 
         st.dataframe(
+
             rows,
+
             hide_index=True,
+
             use_container_width=True
         )
 
     else:
 
         st.info(
-            "No detected skills match your search."
+            "No matching skills found."
         )
 
-# PAGE: REPORTS
+# PAGE 4: REPORTS
 
 elif page == "Reports":
 
     st.title("Analysis Reports")
 
     st.write(
-        "Export the current analysis for review."
+        "Download your professional analysis report."
     )
 
     report_controls()
 
-# PAGE: ABOUT
+# PAGE 5: ABOUT
 
 else:
 
     st.title("About Smart Resume Matcher")
 
+    st.subheader("Developer")
+
+    st.write("**Beatrice Marowa**")
+
+    st.write("MBA | Business Analytics")
+
+    st.write("Clarkson University")
+
+    st.subheader("Project Purpose")
+
     st.write(
-        "An educational Business Analytics "
-        "portfolio project by Beatrice Marowa."
+        "Smart Resume Matcher is a Business Analytics "
+        "portfolio project designed to help job seekers "
+        "compare their resumes with job descriptions."
     )
 
     st.subheader("Technology Stack")
 
     st.write("Python")
+
     st.write("Streamlit")
+
     st.write("PyPDF")
+
     st.write("ReportLab")
+
     st.write("Regular Expressions")
 
-    st.subheader("Project Purpose")
+    st.subheader("Limitations")
 
     st.write(
-        "This tool compares recognized skill keywords "
-        "between resumes and job descriptions."
+        "This educational application compares keywords "
+        "using a predefined skill library. It does not "
+        "verify qualifications, distinguish required from "
+        "preferred skills, or predict hiring outcomes."
     )
 
     st.write(
-        "It cannot verify qualifications, distinguish "
-        "required from preferred skills, or predict hiring outcomes."
-    )
-
-    st.write(
-        "Uploaded documents are processed in the app session. "
+        "Documents are processed in the app session. "
         "Exported reports contain detected skill concepts, "
         "not the full documents."
     )
@@ -1353,11 +1539,13 @@ else:
         "Avoid submitting sensitive personal information."
     )
 
-    st.caption(
-        "Executive Dashboard Edition · Version 5.0"
-    )
+st.divider()
 
 st.caption(
-    "Smart Resume Matcher · Beatrice Marowa · "
-    "Educational keyword analysis · Not an official ATS score"
+    "Smart Resume Matcher | Beatrice Marowa | "
+    "Version 5.1 | Business Analytics Portfolio"
+)
+
+st.caption(
+    "Educational keyword analysis — Not an official ATS assessment."
 )
